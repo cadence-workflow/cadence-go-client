@@ -658,12 +658,13 @@ func Test_SemaphoreAcquireStateMachine(t *testing.T) {
 
 	h.handleSemaphoreAcquireInitiated(5, "1")
 	require.Equal(t, decisionStateInitiated, d.getState())
+	require.Equal(t, "1", h.getSemaphoreAcquireID(5))
 
-	require.Equal(t, d, h.handleSemaphoreAcquired(5))
+	require.Equal(t, d, h.handleSemaphoreAcquired("1"))
 	require.Equal(t, decisionStateCompleted, d.getState())
 
 	// the second SemaphoreAcquired the server writes after SemaphoreTokenLost
-	require.Nil(t, h.handleSemaphoreAcquired(5))
+	require.Nil(t, h.handleSemaphoreAcquired("1"))
 }
 
 func Test_SemaphoreAcquireStateMachine_Failed(t *testing.T) {
@@ -674,7 +675,7 @@ func Test_SemaphoreAcquireStateMachine_Failed(t *testing.T) {
 	h.getDecisions(true)
 	h.handleSemaphoreAcquireInitiated(5, "1")
 
-	require.Equal(t, d, h.handleSemaphoreAcquireFailed(5))
+	require.Equal(t, d, h.handleSemaphoreAcquireFailed("1"))
 	require.Equal(t, decisionStateCompleted, d.getState())
 }
 
@@ -691,15 +692,9 @@ func Test_SemaphoreAcquireStateMachine_PanicInvalidEvent(t *testing.T) {
 			},
 		},
 		{
-			name: "acquired with an unknown initiated event",
+			name: "unknown initiated event",
 			call: func(h *decisionsHelper) {
-				h.handleSemaphoreAcquired(5)
-			},
-		},
-		{
-			name: "failed with an unknown initiated event",
-			call: func(h *decisionsHelper) {
-				h.handleSemaphoreAcquireFailed(5)
+				h.getSemaphoreAcquireID(5)
 			},
 		},
 		{
@@ -708,8 +703,8 @@ func Test_SemaphoreAcquireStateMachine_PanicInvalidEvent(t *testing.T) {
 				h.acquireSemaphore("1", "test-semaphore", 60)
 				h.getDecisions(true)
 				h.handleSemaphoreAcquireInitiated(5, "1")
-				h.handleSemaphoreAcquired(5)
-				h.handleSemaphoreAcquireFailed(5)
+				h.handleSemaphoreAcquired("1")
+				h.handleSemaphoreAcquireFailed("1")
 			},
 		},
 	} {
@@ -725,7 +720,7 @@ func Test_SemaphoreReleaseStateMachine(t *testing.T) {
 	t.Parallel()
 	h := newDecisionsHelper()
 
-	d := h.releaseSemaphore(5)
+	d := h.releaseSemaphore("1", 5)
 	require.Equal(t, decisionStateCreated, d.getState())
 
 	decisions := h.getDecisions(true)

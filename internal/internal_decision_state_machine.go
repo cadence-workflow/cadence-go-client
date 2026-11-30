@@ -729,7 +729,7 @@ func (d *semaphoreAcquireDecisionStateMachine) handleCompletionEvent() {
 }
 
 func (d *semaphoreReleaseDecisionStateMachine) handleDecisionSent() {
-	// The release has no later event the workflow waits for, so it completes once it is sent.
+	// This decision is considered as completed once decision is sent.
 	switch d.state {
 	case decisionStateCreated:
 		d.moveState(decisionStateCompleted, eventDecisionSent)
@@ -1057,10 +1057,10 @@ func (h *decisionsHelper) handleSemaphoreAcquireInitiated(initiatedEventID int64
 }
 
 // handleSemaphoreAcquired completes the acquire and returns its decision, whose callback unblocks
-// AcquireSemaphore. It returns nil if AcquireSemaphore already returned: after SemaphoreTokenLost, the
-// server gets a new token for the same hold and records SemaphoreAcquired again.
-func (h *decisionsHelper) handleSemaphoreAcquired(initiatedEventID int64) decisionStateMachine {
-	id := makeDecisionID(decisionTypeSemaphoreAcquire, h.getSemaphoreAcquireID(initiatedEventID))
+// Acquire. It returns nil if Acquire already returned: after SemaphoreTokenLost, the server gets a new
+// token for the same hold and records SemaphoreAcquired again.
+func (h *decisionsHelper) handleSemaphoreAcquired(acquireID string) decisionStateMachine {
+	id := makeDecisionID(decisionTypeSemaphoreAcquire, acquireID)
 	if _, ok := h.decisions[id]; !ok {
 		return nil
 	}
@@ -1069,8 +1069,8 @@ func (h *decisionsHelper) handleSemaphoreAcquired(initiatedEventID int64) decisi
 	return decision
 }
 
-func (h *decisionsHelper) handleSemaphoreAcquireFailed(initiatedEventID int64) decisionStateMachine {
-	decision := h.getDecision(makeDecisionID(decisionTypeSemaphoreAcquire, h.getSemaphoreAcquireID(initiatedEventID)))
+func (h *decisionsHelper) handleSemaphoreAcquireFailed(acquireID string) decisionStateMachine {
+	decision := h.getDecision(makeDecisionID(decisionTypeSemaphoreAcquire, acquireID))
 	decision.handleCompletionEvent()
 	return decision
 }
@@ -1083,11 +1083,11 @@ func (h *decisionsHelper) getSemaphoreAcquireID(initiatedEventID int64) string {
 	return acquireID
 }
 
-func (h *decisionsHelper) releaseSemaphore(initiatedEventID int64) decisionStateMachine {
+func (h *decisionsHelper) releaseSemaphore(releaseID string, initiatedEventID int64) decisionStateMachine {
 	attributes := &s.ReleaseSemaphoreDecisionAttributes{
 		InitiatedEventId: common.Int64Ptr(initiatedEventID),
 	}
-	decision := h.newSemaphoreReleaseStateMachine(attributes, fmt.Sprintf("%d", initiatedEventID))
+	decision := h.newSemaphoreReleaseStateMachine(attributes, releaseID)
 	h.addDecision(decision)
 	return decision
 }

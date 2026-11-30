@@ -16,7 +16,7 @@ type SemaphoreClient interface {
 	// capacity, it returns the existing one instead of an error.
 	// The errors it can return:
 	//  - BadRequestError
-	//  - EntityNotExistError
+	//  - EntityNotExistsError
 	//  - InternalServiceError
 	Create(ctx context.Context, request *CreateSemaphoreRequest) (*Semaphore, error)
 }

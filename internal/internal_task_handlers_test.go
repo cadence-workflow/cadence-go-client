@@ -321,6 +321,59 @@ func createTestEventTimerFired(eventID int64, id int) *s.HistoryEvent {
 		TimerFiredEventAttributes: attr}
 }
 
+func createTestEventSemaphoreAcquireInitiated(eventID int64, semaphoreName, acquireID string) *s.HistoryEvent {
+	return &s.HistoryEvent{
+		EventId:   common.Int64Ptr(eventID),
+		EventType: common.EventTypePtr(s.EventTypeSemaphoreAcquireInitiated),
+		SemaphoreAcquireInitiatedEventAttributes: &s.SemaphoreAcquireInitiatedEventAttributes{
+			SemaphoreName: common.StringPtr(semaphoreName),
+			Control:       []byte(acquireID),
+		},
+	}
+}
+
+func createTestEventSemaphoreAcquired(eventID, initiatedEventID int64) *s.HistoryEvent {
+	return &s.HistoryEvent{
+		EventId:   common.Int64Ptr(eventID),
+		EventType: common.EventTypePtr(s.EventTypeSemaphoreAcquired),
+		SemaphoreAcquiredEventAttributes: &s.SemaphoreAcquiredEventAttributes{
+			InitiatedEventId: common.Int64Ptr(initiatedEventID),
+		},
+	}
+}
+
+func createTestEventSemaphoreAcquireFailed(eventID, initiatedEventID int64, cause s.SemaphoreAcquireFailedCause) *s.HistoryEvent {
+	return &s.HistoryEvent{
+		EventId:   common.Int64Ptr(eventID),
+		EventType: common.EventTypePtr(s.EventTypeSemaphoreAcquireFailed),
+		SemaphoreAcquireFailedEventAttributes: &s.SemaphoreAcquireFailedEventAttributes{
+			Cause:            cause.Ptr(),
+			InitiatedEventId: common.Int64Ptr(initiatedEventID),
+		},
+	}
+}
+
+func createTestEventSemaphoreTokenLost(eventID, initiatedEventID int64) *s.HistoryEvent {
+	return &s.HistoryEvent{
+		EventId:   common.Int64Ptr(eventID),
+		EventType: common.EventTypePtr(s.EventTypeSemaphoreTokenLost),
+		SemaphoreTokenLostEventAttributes: &s.SemaphoreTokenLostEventAttributes{
+			Cause:            s.SemaphoreTokenLostCauseReset.Ptr(),
+			InitiatedEventId: common.Int64Ptr(initiatedEventID),
+		},
+	}
+}
+
+func createTestEventSemaphoreReleased(eventID, initiatedEventID int64) *s.HistoryEvent {
+	return &s.HistoryEvent{
+		EventId:   common.Int64Ptr(eventID),
+		EventType: common.EventTypePtr(s.EventTypeSemaphoreReleased),
+		SemaphoreReleasedEventAttributes: &s.SemaphoreReleasedEventAttributes{
+			InitiatedEventId: common.Int64Ptr(initiatedEventID),
+		},
+	}
+}
+
 func findLogField(entry observer.LoggedEntry, fieldName string) *zapcore.Field {
 	for _, field := range entry.Context {
 		if field.Key == fieldName {
