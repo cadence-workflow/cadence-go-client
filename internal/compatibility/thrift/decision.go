@@ -184,6 +184,7 @@ func Decision(d *apiv1.Decision) *shared.Decision {
 		decision.AcquireSemaphoreDecisionAttributes = &shared.AcquireSemaphoreDecisionAttributes{
 			SemaphoreName:      &a.SemaphoreName,
 			WaitTimeoutSeconds: durationToSeconds(a.WaitTimeout),
+			Control:            a.Control,
 		}
 	case *apiv1.Decision_ReleaseSemaphoreDecisionAttributes:
 		decision.DecisionType = shared.DecisionTypeReleaseSemaphore.Ptr()

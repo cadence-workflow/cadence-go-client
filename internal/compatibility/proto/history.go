@@ -731,6 +731,7 @@ func SemaphoreAcquireInitiatedEventAttributes(t *shared.SemaphoreAcquireInitiate
 		SemaphoreName:                t.GetSemaphoreName(),
 		WaitTimeout:                  secondsToDuration(t.WaitTimeoutSeconds),
 		DecisionTaskCompletedEventId: t.GetDecisionTaskCompletedEventId(),
+		Control:                      t.Control,
 	}
 }
 

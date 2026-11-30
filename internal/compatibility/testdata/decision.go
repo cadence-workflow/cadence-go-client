@@ -185,6 +185,7 @@ var (
 	AcquireSemaphoreDecisionAttributes = apiv1.AcquireSemaphoreDecisionAttributes{
 		SemaphoreName: SemaphoreName,
 		WaitTimeout:   Duration1,
+		Control:       Control,
 	}
 	ReleaseSemaphoreDecisionAttributes = apiv1.ReleaseSemaphoreDecisionAttributes{
 		InitiatedEventId: EventID1,

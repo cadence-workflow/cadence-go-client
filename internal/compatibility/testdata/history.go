@@ -543,6 +543,7 @@ var (
 		SemaphoreName:                SemaphoreName,
 		WaitTimeout:                  Duration1,
 		DecisionTaskCompletedEventId: EventID1,
+		Control:                      Control,
 	}
 	SemaphoreAcquiredEventAttributes = apiv1.SemaphoreAcquiredEventAttributes{
 		TokenId:          1,
