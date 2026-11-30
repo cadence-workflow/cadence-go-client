@@ -11,7 +11,7 @@ type CreateSemaphoreRequest struct {
 	BucketCapacity int32
 }
 
-// Semaphore is a semaphore returned by SemaphoreClient.
+// Semaphore holds a semaphore's settings, as returned by SemaphoreClient.
 type Semaphore struct {
 	SemaphoreName  string
 	Capacity       int32

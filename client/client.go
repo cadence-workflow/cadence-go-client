@@ -567,7 +567,7 @@ type (
 	// CreateSemaphoreRequest is the request to SemaphoreClient.Create.
 	CreateSemaphoreRequest = internal.CreateSemaphoreRequest
 
-	// Semaphore is a semaphore returned by SemaphoreClient.
+	// Semaphore holds a semaphore's settings, as returned by SemaphoreClient.
 	Semaphore = internal.Semaphore
 
 	// SemaphoreClient is the client for managing Cadence semaphores within a domain.
