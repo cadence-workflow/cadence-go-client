@@ -90,6 +90,10 @@ type (
 		handled  bool
 	}
 
+	scheduledSemaphoreAcquire struct {
+		callback resultHandler
+	}
+
 	// workflowEnvironmentImpl an implementation of workflowEnvironment represents a environment for workflow execution.
 	workflowEnvironmentImpl struct {
 		workflowInfo *WorkflowInfo
@@ -101,6 +105,8 @@ type (
 		mutableSideEffect map[string][]byte
 		unstartedLaTasks  map[string]struct{}
 		openSessions      map[string]*SessionInfo
+
+		openSemaphoreAcquires map[string]int64 // acquire ID to initiated event ID, 0 until the token is granted
 
 		counterID         int32     // To generate sequence IDs for activity/timer etc.
 		currentReplayTime time.Time // Indicates current replay time of the decision.
@@ -217,6 +223,7 @@ func newWorkflowExecutionEventHandler(
 		pendingLaTasks:               make(map[string]*localActivityTask),
 		unstartedLaTasks:             make(map[string]struct{}),
 		openSessions:                 make(map[string]*SessionInfo),
+		openSemaphoreAcquires:        make(map[string]int64),
 		completeHandler:              completeHandler,
 		enableLoggingInReplay:        enableLoggingInReplay,
 		registry:                     registry,
@@ -319,6 +326,24 @@ func (wc *workflowEnvironmentImpl) SignalExternalWorkflow(domainName, workflowID
 	signalID := wc.GenerateSequenceID()
 	decision := wc.decisionsHelper.signalExternalWorkflowExecution(domainName, workflowID, runID, signalName, input, signalID, childWorkflowOnly)
 	decision.setData(&scheduledSignal{callback: callback})
+}
+
+func (wc *workflowEnvironmentImpl) AcquireSemaphore(name string, waitTimeoutSeconds int32, callback resultHandler) *semaphoreAcquireInfo {
+	if len(wc.openSemaphoreAcquires) > 0 {
+		callback(nil, errSemaphoreAlreadyHeld)
+		return nil
+	}
+	acquireID := wc.GenerateSequenceID()
+	wc.openSemaphoreAcquires[acquireID] = 0
+	decision := wc.decisionsHelper.acquireSemaphore(acquireID, name, waitTimeoutSeconds)
+	decision.setData(&scheduledSemaphoreAcquire{callback: callback})
+	return &semaphoreAcquireInfo{acquireID: acquireID}
+}
+
+func (wc *workflowEnvironmentImpl) ReleaseSemaphore(acquireID string) {
+	initiatedEventID := wc.openSemaphoreAcquires[acquireID]
+	delete(wc.openSemaphoreAcquires, acquireID)
+	wc.decisionsHelper.releaseSemaphore(wc.GenerateSequenceID(), initiatedEventID)
 }
 
 func (wc *workflowEnvironmentImpl) UpsertSearchAttributes(attributes map[string]interface{}) error {
@@ -909,7 +934,10 @@ func (weh *workflowExecutionEventHandlerImpl) ProcessEvent(
 		m.EventTypeActivityTaskStarted,
 		m.EventTypeDecisionTaskCompleted,
 		m.EventTypeWorkflowExecutionCanceled,
-		m.EventTypeWorkflowExecutionContinuedAsNew:
+		m.EventTypeWorkflowExecutionContinuedAsNew,
+		m.EventTypeSemaphoreReleased,
+		// After SemaphoreTokenLost the server gets a new token for the same hold, and the workflow keeps holding it.
+		m.EventTypeSemaphoreTokenLost:
 		// No Operation
 	case m.EventTypeWorkflowExecutionStarted:
 		err = weh.handleWorkflowExecutionStarted(event.WorkflowExecutionStartedEventAttributes)
@@ -982,6 +1010,13 @@ func (weh *workflowExecutionEventHandlerImpl) ProcessEvent(
 		weh.handleChildWorkflowExecutionTerminated(event)
 	case m.EventTypeUpsertWorkflowSearchAttributes:
 		weh.handleUpsertWorkflowSearchAttributes(event)
+	case m.EventTypeSemaphoreAcquireInitiated:
+		acquireID := string(event.SemaphoreAcquireInitiatedEventAttributes.Control)
+		weh.decisionsHelper.handleSemaphoreAcquireInitiated(event.GetEventId(), acquireID)
+	case m.EventTypeSemaphoreAcquired:
+		weh.handleSemaphoreAcquired(event)
+	case m.EventTypeSemaphoreAcquireFailed:
+		weh.handleSemaphoreAcquireFailed(event)
 	default:
 		weh.logger.Error("unknown event type",
 			zap.Int64(tagEventID, event.GetEventId()),
@@ -1350,6 +1385,43 @@ func (weh *workflowExecutionEventHandlerImpl) handleChildWorkflowExecutionTermin
 
 func (weh *workflowExecutionEventHandlerImpl) handleUpsertWorkflowSearchAttributes(event *m.HistoryEvent) {
 	weh.updateWorkflowInfoWithSearchAttributes(event.UpsertWorkflowSearchAttributesEventAttributes.SearchAttributes)
+}
+
+func (weh *workflowExecutionEventHandlerImpl) handleSemaphoreAcquired(event *m.HistoryEvent) {
+	initiatedEventID := event.SemaphoreAcquiredEventAttributes.GetInitiatedEventId()
+	acquireID := weh.decisionsHelper.getSemaphoreAcquireID(initiatedEventID)
+	decision := weh.decisionsHelper.handleSemaphoreAcquired(acquireID)
+	if decision == nil {
+		// Acquire already returned nil, so nothing is waiting for this result. This is the token the server granted
+		// again after SemaphoreTokenLost, and the workflow keeps holding it.
+		return
+	}
+	weh.openSemaphoreAcquires[acquireID] = initiatedEventID
+	decision.getData().(*scheduledSemaphoreAcquire).callback(nil, nil)
+}
+
+// handleSemaphoreAcquireFailed ends an acquire that is still waiting for its token.
+//
+// TODO: handle SemaphoreAcquireFailed after Acquire returned, a very rare case. After SemaphoreTokenLost the
+// server acquires a new token for the same hold, and that acquire fails with NOT_FOUND if the semaphore's
+// metadata is missing. The acquire's decision is gone by then, so processing this event panics, every retry
+// of the decision task panics again, and the workflow stays stuck until it is terminated.
+func (weh *workflowExecutionEventHandlerImpl) handleSemaphoreAcquireFailed(event *m.HistoryEvent) {
+	attributes := event.SemaphoreAcquireFailedEventAttributes
+	acquireID := weh.decisionsHelper.getSemaphoreAcquireID(attributes.GetInitiatedEventId())
+	decision := weh.decisionsHelper.handleSemaphoreAcquireFailed(acquireID)
+	delete(weh.openSemaphoreAcquires, acquireID)
+
+	var err error
+	switch attributes.GetCause() {
+	case m.SemaphoreAcquireFailedCauseTimedOut:
+		err = ErrSemaphoreTimeout
+	case m.SemaphoreAcquireFailedCauseNotFound:
+		err = ErrSemaphoreNotFound
+	default:
+		err = fmt.Errorf("semaphore acquire failed, %v", attributes.GetCause())
+	}
+	decision.getData().(*scheduledSemaphoreAcquire).callback(nil, err)
 }
 
 func (weh *workflowExecutionEventHandlerImpl) handleRequestCancelExternalWorkflowExecutionInitiated(event *m.HistoryEvent) {

@@ -174,6 +174,8 @@ type (
 		changeVersions map[string]Version
 		openSessions   map[string]*SessionInfo
 
+		openSemaphoreAcquires map[string]struct{}
+
 		workflowCancelHandler func()
 		signalHandler         func(name string, input []byte)
 		queryHandler          func(string, []byte) ([]byte, error)
@@ -257,6 +259,8 @@ func newTestWorkflowEnvironmentImpl(s *WorkflowTestSuite, parentRegistry *regist
 
 		changeVersions: make(map[string]Version),
 		openSessions:   make(map[string]*SessionInfo),
+
+		openSemaphoreAcquires: make(map[string]struct{}),
 
 		doneChannel:       make(chan struct{}),
 		workerStopChannel: make(chan struct{}),
@@ -2035,6 +2039,22 @@ func (env *testWorkflowEnvironmentImpl) UpsertSearchAttributes(attributes map[st
 	attr, err := validateAndSerializeSearchAttributes(attributes)
 	env.workflowInfo.SearchAttributes = mergeSearchAttributes(env.workflowInfo.SearchAttributes, attr)
 	return err
+}
+
+func (env *testWorkflowEnvironmentImpl) AcquireSemaphore(name string, waitTimeoutSeconds int32, callback resultHandler) *semaphoreAcquireInfo {
+	if len(env.openSemaphoreAcquires) > 0 {
+		callback(nil, errSemaphoreAlreadyHeld)
+		return nil
+	}
+	acquireID := getStringID(env.nextID())
+	env.openSemaphoreAcquires[acquireID] = struct{}{}
+	// Every acquire is granted at once.
+	callback(nil, nil)
+	return &semaphoreAcquireInfo{acquireID: acquireID}
+}
+
+func (env *testWorkflowEnvironmentImpl) ReleaseSemaphore(acquireID string) {
+	delete(env.openSemaphoreAcquires, acquireID)
 }
 
 func (env *testWorkflowEnvironmentImpl) MutableSideEffect(id string, f func() interface{}, equals func(a, b interface{}) bool) Value {
