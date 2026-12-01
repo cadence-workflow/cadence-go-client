@@ -31,12 +31,13 @@ func (s *semaphoreImpl) Acquire(ctx Context) error {
 		return errSemaphoreNameNotSet
 	}
 	timeout, _ := ctx.Value(semaphoreAcquireTimeoutContextKey).(time.Duration)
-	if timeout < 0 {
+	waitTimeoutSeconds := common.Int32Ceil(timeout.Seconds())
+	if waitTimeoutSeconds < 0 {
 		return errSemaphoreNegativeTimeout
 	}
 
 	future, settable := NewFuture(ctx)
-	acquire := getWorkflowEnvironment(ctx).AcquireSemaphore(s.name, common.Int32Ceil(timeout.Seconds()), func(r []byte, e error) {
+	acquire := getWorkflowEnvironment(ctx).AcquireSemaphore(s.name, waitTimeoutSeconds, func(r []byte, e error) {
 		settable.Set(nil, e)
 	})
 	if err := future.Get(ctx, nil); err != nil {
