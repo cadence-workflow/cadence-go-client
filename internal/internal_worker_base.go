@@ -97,6 +97,8 @@ type (
 		GetContextPropagators() []ContextPropagator
 		GetTracer() opentracing.Tracer
 		UpsertSearchAttributes(attributes map[string]interface{}) error
+		AcquireSemaphore(name string, waitTimeoutSeconds int32, callback resultHandler) *semaphoreAcquireInfo
+		ReleaseSemaphore(acquireID string)
 		GetRegistry() *registry
 		GetWorkflowInterceptors() []WorkflowInterceptorFactory
 		GetFeatureFlags() FeatureFlags

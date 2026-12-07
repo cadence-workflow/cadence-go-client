@@ -638,3 +638,88 @@ func runAndCatchPanic(f func()) (err *workflowPanicError) {
 	f()
 	return nil
 }
+
+func Test_SemaphoreAcquireStateMachine(t *testing.T) {
+	t.Parallel()
+	h := newDecisionsHelper()
+
+	d := h.acquireSemaphore("1", "test-semaphore", 60)
+	require.Equal(t, decisionStateCreated, d.getState())
+
+	decisions := h.getDecisions(true)
+	require.Equal(t, 1, len(decisions))
+	require.Equal(t, s.DecisionTypeAcquireSemaphore, decisions[0].GetDecisionType())
+	require.Equal(t, &s.AcquireSemaphoreDecisionAttributes{
+		SemaphoreName:      common.StringPtr("test-semaphore"),
+		WaitTimeoutSeconds: common.Int32Ptr(60),
+		Control:            []byte("1"),
+	}, decisions[0].AcquireSemaphoreDecisionAttributes)
+	require.Equal(t, decisionStateDecisionSent, d.getState())
+
+	h.handleSemaphoreAcquireInitiated(5, "1")
+	require.Equal(t, decisionStateInitiated, d.getState())
+	require.Equal(t, "1", h.getSemaphoreAcquireID(5))
+
+	require.Equal(t, d, h.handleSemaphoreAcquired("1"))
+	require.Equal(t, decisionStateCompleted, d.getState())
+
+	// the second SemaphoreAcquired the server writes after SemaphoreTokenLost
+	require.Nil(t, h.handleSemaphoreAcquired("1"))
+	// the SemaphoreAcquireFailed the server writes after SemaphoreTokenLost if the semaphore no longer exists
+	require.Nil(t, h.handleSemaphoreAcquireFailed("1"))
+}
+
+func Test_SemaphoreAcquireStateMachine_Failed(t *testing.T) {
+	t.Parallel()
+	h := newDecisionsHelper()
+
+	d := h.acquireSemaphore("1", "test-semaphore", 60)
+	h.getDecisions(true)
+	h.handleSemaphoreAcquireInitiated(5, "1")
+
+	require.Equal(t, d, h.handleSemaphoreAcquireFailed("1"))
+	require.Equal(t, decisionStateCompleted, d.getState())
+}
+
+func Test_SemaphoreAcquireStateMachine_PanicInvalidEvent(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		call func(h *decisionsHelper)
+	}{
+		{
+			name: "initiated with an unknown acquire ID",
+			call: func(h *decisionsHelper) {
+				h.handleSemaphoreAcquireInitiated(5, "1")
+			},
+		},
+		{
+			name: "unknown initiated event",
+			call: func(h *decisionsHelper) {
+				h.getSemaphoreAcquireID(5)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newDecisionsHelper()
+			err := runAndCatchPanic(func() { tc.call(h) })
+			require.NotNil(t, err)
+		})
+	}
+}
+
+func Test_SemaphoreReleaseStateMachine(t *testing.T) {
+	t.Parallel()
+	h := newDecisionsHelper()
+
+	d := h.releaseSemaphore("1", 5)
+	require.Equal(t, decisionStateCreated, d.getState())
+
+	decisions := h.getDecisions(true)
+	require.Equal(t, decisionStateCompleted, d.getState())
+	require.Equal(t, 1, len(decisions))
+	require.Equal(t, s.DecisionTypeReleaseSemaphore, decisions[0].GetDecisionType())
+	require.Equal(t, &s.ReleaseSemaphoreDecisionAttributes{
+		InitiatedEventId: common.Int64Ptr(5),
+	}, decisions[0].ReleaseSemaphoreDecisionAttributes)
+}

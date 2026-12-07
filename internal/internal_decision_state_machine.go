@@ -106,13 +106,24 @@ type (
 		*naiveDecisionStateMachine
 	}
 
+	// only possible state transition is: CREATED->SENT->INITIATED->COMPLETED
+	semaphoreAcquireDecisionStateMachine struct {
+		*naiveDecisionStateMachine
+	}
+
+	// only possible state transition is: CREATED->SENT->COMPLETED
+	semaphoreReleaseDecisionStateMachine struct {
+		*naiveDecisionStateMachine
+	}
+
 	decisionsHelper struct {
 		orderedDecisions *list.List
 		decisions        map[decisionID]*list.Element
 
-		scheduledEventIDToActivityID     map[int64]string
-		scheduledEventIDToCancellationID map[int64]string
-		scheduledEventIDToSignalID       map[int64]string
+		scheduledEventIDToActivityID         map[int64]string
+		scheduledEventIDToCancellationID     map[int64]string
+		scheduledEventIDToSignalID           map[int64]string
+		scheduledEventIDToSemaphoreAcquireID map[int64]string
 	}
 
 	// panic when decision state machine is in illegal state
@@ -142,6 +153,8 @@ const (
 	decisionTypeTimer                  decisionType = 4
 	decisionTypeSignal                 decisionType = 5
 	decisionTypeUpsertSearchAttributes decisionType = 6
+	decisionTypeSemaphoreAcquire       decisionType = 7
+	decisionTypeSemaphoreRelease       decisionType = 8
 )
 
 const (
@@ -204,6 +217,10 @@ func (d decisionType) String() string {
 		return "Timer"
 	case decisionTypeSignal:
 		return "Signal"
+	case decisionTypeSemaphoreAcquire:
+		return "SemaphoreAcquire"
+	case decisionTypeSemaphoreRelease:
+		return "SemaphoreRelease"
 	default:
 		return "Unknown"
 	}
@@ -287,6 +304,22 @@ func (h *decisionsHelper) newUpsertSearchAttributesStateMachine(attributes *s.Up
 	d.UpsertWorkflowSearchAttributesDecisionAttributes = attributes
 	return &upsertSearchAttributesDecisionStateMachine{
 		naiveDecisionStateMachine: h.newNaiveDecisionStateMachine(decisionTypeUpsertSearchAttributes, upsertID, d),
+	}
+}
+
+func (h *decisionsHelper) newSemaphoreAcquireStateMachine(attributes *s.AcquireSemaphoreDecisionAttributes, acquireID string) *semaphoreAcquireDecisionStateMachine {
+	d := createNewDecision(s.DecisionTypeAcquireSemaphore)
+	d.AcquireSemaphoreDecisionAttributes = attributes
+	return &semaphoreAcquireDecisionStateMachine{
+		naiveDecisionStateMachine: h.newNaiveDecisionStateMachine(decisionTypeSemaphoreAcquire, acquireID, d),
+	}
+}
+
+func (h *decisionsHelper) newSemaphoreReleaseStateMachine(attributes *s.ReleaseSemaphoreDecisionAttributes, releaseID string) *semaphoreReleaseDecisionStateMachine {
+	d := createNewDecision(s.DecisionTypeReleaseSemaphore)
+	d.ReleaseSemaphoreDecisionAttributes = attributes
+	return &semaphoreReleaseDecisionStateMachine{
+		naiveDecisionStateMachine: h.newNaiveDecisionStateMachine(decisionTypeSemaphoreRelease, releaseID, d),
 	}
 }
 
@@ -677,14 +710,41 @@ func (d *upsertSearchAttributesDecisionStateMachine) handleDecisionSent() {
 	}
 }
 
+func (d *semaphoreAcquireDecisionStateMachine) handleInitiatedEvent() {
+	switch d.state {
+	case decisionStateDecisionSent:
+		d.moveState(decisionStateInitiated, eventInitiated)
+	default:
+		d.failStateTransition(eventInitiated)
+	}
+}
+
+func (d *semaphoreAcquireDecisionStateMachine) handleCompletionEvent() {
+	switch d.state {
+	case decisionStateInitiated:
+		d.moveState(decisionStateCompleted, eventCompletion)
+	default:
+		d.failStateTransition(eventCompletion)
+	}
+}
+
+func (d *semaphoreReleaseDecisionStateMachine) handleDecisionSent() {
+	// This decision is considered as completed once decision is sent.
+	switch d.state {
+	case decisionStateCreated:
+		d.moveState(decisionStateCompleted, eventDecisionSent)
+	}
+}
+
 func newDecisionsHelper() *decisionsHelper {
 	return &decisionsHelper{
 		orderedDecisions: list.New(),
 		decisions:        make(map[decisionID]*list.Element),
 
-		scheduledEventIDToActivityID:     make(map[int64]string),
-		scheduledEventIDToCancellationID: make(map[int64]string),
-		scheduledEventIDToSignalID:       make(map[int64]string),
+		scheduledEventIDToActivityID:         make(map[int64]string),
+		scheduledEventIDToCancellationID:     make(map[int64]string),
+		scheduledEventIDToSignalID:           make(map[int64]string),
+		scheduledEventIDToSemaphoreAcquireID: make(map[int64]string),
 	}
 }
 
@@ -977,6 +1037,66 @@ func (h *decisionsHelper) getSignalID(initiatedEventID int64) string {
 		panic(fmt.Sprintf("unable to find signal ID: %v", initiatedEventID))
 	}
 	return signalID
+}
+
+func (h *decisionsHelper) acquireSemaphore(acquireID, semaphoreName string, waitTimeoutSeconds int32) decisionStateMachine {
+	attributes := &s.AcquireSemaphoreDecisionAttributes{
+		SemaphoreName:      common.StringPtr(semaphoreName),
+		WaitTimeoutSeconds: common.Int32Ptr(waitTimeoutSeconds),
+		Control:            []byte(acquireID),
+	}
+	decision := h.newSemaphoreAcquireStateMachine(attributes, acquireID)
+	h.addDecision(decision)
+	return decision
+}
+
+func (h *decisionsHelper) handleSemaphoreAcquireInitiated(initiatedEventID int64, acquireID string) {
+	h.scheduledEventIDToSemaphoreAcquireID[initiatedEventID] = acquireID
+	decision := h.getDecision(makeDecisionID(decisionTypeSemaphoreAcquire, acquireID))
+	decision.handleInitiatedEvent()
+}
+
+// handleSemaphoreAcquired completes the acquire and returns its decision, whose callback unblocks
+// AcquireSemaphore. It returns nil if AcquireSemaphore already returned: after SemaphoreTokenLost, the
+// server gets a new token for the same hold and records SemaphoreAcquired again.
+func (h *decisionsHelper) handleSemaphoreAcquired(acquireID string) decisionStateMachine {
+	id := makeDecisionID(decisionTypeSemaphoreAcquire, acquireID)
+	if _, ok := h.decisions[id]; !ok {
+		return nil
+	}
+	decision := h.getDecision(id)
+	decision.handleCompletionEvent()
+	return decision
+}
+
+// handleSemaphoreAcquireFailed ends the acquire and returns its decision, so AcquireSemaphore can return
+// the error. It returns nil if AcquireSemaphore already returned: after SemaphoreTokenLost, the server's
+// new acquire found the semaphore gone.
+func (h *decisionsHelper) handleSemaphoreAcquireFailed(acquireID string) decisionStateMachine {
+	id := makeDecisionID(decisionTypeSemaphoreAcquire, acquireID)
+	if _, ok := h.decisions[id]; !ok {
+		return nil
+	}
+	decision := h.getDecision(id)
+	decision.handleCompletionEvent()
+	return decision
+}
+
+func (h *decisionsHelper) getSemaphoreAcquireID(initiatedEventID int64) string {
+	acquireID, ok := h.scheduledEventIDToSemaphoreAcquireID[initiatedEventID]
+	if !ok {
+		panic(fmt.Sprintf("unable to find semaphore acquire ID: %v", initiatedEventID))
+	}
+	return acquireID
+}
+
+func (h *decisionsHelper) releaseSemaphore(releaseID string, initiatedEventID int64) decisionStateMachine {
+	attributes := &s.ReleaseSemaphoreDecisionAttributes{
+		InitiatedEventId: common.Int64Ptr(initiatedEventID),
+	}
+	decision := h.newSemaphoreReleaseStateMachine(attributes, releaseID)
+	h.addDecision(decision)
+	return decision
 }
 
 func (h *decisionsHelper) startTimer(attributes *s.StartTimerDecisionAttributes) decisionStateMachine {
