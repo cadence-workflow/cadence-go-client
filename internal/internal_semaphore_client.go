@@ -43,10 +43,9 @@ func (sc *semaphoreClient) Create(ctx context.Context, request *CreateSemaphoreR
 		return nil, ErrRequestRequired
 	}
 	createRequest := &shared.CreateSemaphoreRequest{
-		Domain:         common.StringPtr(sc.domain),
-		SemaphoreName:  common.StringPtr(request.SemaphoreName),
-		Capacity:       common.Int32Ptr(request.Capacity),
-		BucketCapacity: common.Int32Ptr(request.BucketCapacity),
+		Domain:        common.StringPtr(sc.domain),
+		SemaphoreName: common.StringPtr(request.SemaphoreName),
+		Capacity:      common.Int32Ptr(request.Capacity),
 	}
 	var semaphore *Semaphore
 	err := retryWhileTransientError(ctx, func() error {
@@ -69,8 +68,7 @@ func semaphoreFromThrift(t *shared.Semaphore) *Semaphore {
 		return nil
 	}
 	return &Semaphore{
-		SemaphoreName:  t.GetSemaphoreName(),
-		Capacity:       t.GetCapacity(),
-		BucketCapacity: t.GetBucketCapacity(),
+		SemaphoreName: t.GetSemaphoreName(),
+		Capacity:      t.GetCapacity(),
 	}
 }

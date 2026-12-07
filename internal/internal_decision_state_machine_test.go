@@ -665,6 +665,8 @@ func Test_SemaphoreAcquireStateMachine(t *testing.T) {
 
 	// the second SemaphoreAcquired the server writes after SemaphoreTokenLost
 	require.Nil(t, h.handleSemaphoreAcquired("1"))
+	// the SemaphoreAcquireFailed the server writes after SemaphoreTokenLost if the semaphore no longer exists
+	require.Nil(t, h.handleSemaphoreAcquireFailed("1"))
 }
 
 func Test_SemaphoreAcquireStateMachine_Failed(t *testing.T) {
@@ -695,16 +697,6 @@ func Test_SemaphoreAcquireStateMachine_PanicInvalidEvent(t *testing.T) {
 			name: "unknown initiated event",
 			call: func(h *decisionsHelper) {
 				h.getSemaphoreAcquireID(5)
-			},
-		},
-		{
-			name: "failed after the acquire completed",
-			call: func(h *decisionsHelper) {
-				h.acquireSemaphore("1", "test-semaphore", 60)
-				h.getDecisions(true)
-				h.handleSemaphoreAcquireInitiated(5, "1")
-				h.handleSemaphoreAcquired("1")
-				h.handleSemaphoreAcquireFailed("1")
 			},
 		},
 	} {

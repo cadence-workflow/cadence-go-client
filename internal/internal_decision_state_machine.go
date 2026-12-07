@@ -1057,8 +1057,8 @@ func (h *decisionsHelper) handleSemaphoreAcquireInitiated(initiatedEventID int64
 }
 
 // handleSemaphoreAcquired completes the acquire and returns its decision, whose callback unblocks
-// Acquire. It returns nil if Acquire already returned: after SemaphoreTokenLost, the server gets a new
-// token for the same hold and records SemaphoreAcquired again.
+// AcquireSemaphore. It returns nil if AcquireSemaphore already returned: after SemaphoreTokenLost, the
+// server gets a new token for the same hold and records SemaphoreAcquired again.
 func (h *decisionsHelper) handleSemaphoreAcquired(acquireID string) decisionStateMachine {
 	id := makeDecisionID(decisionTypeSemaphoreAcquire, acquireID)
 	if _, ok := h.decisions[id]; !ok {
@@ -1069,8 +1069,15 @@ func (h *decisionsHelper) handleSemaphoreAcquired(acquireID string) decisionStat
 	return decision
 }
 
+// handleSemaphoreAcquireFailed ends the acquire and returns its decision, so AcquireSemaphore can return
+// the error. It returns nil if AcquireSemaphore already returned: after SemaphoreTokenLost, the server's
+// new acquire found the semaphore gone.
 func (h *decisionsHelper) handleSemaphoreAcquireFailed(acquireID string) decisionStateMachine {
-	decision := h.getDecision(makeDecisionID(decisionTypeSemaphoreAcquire, acquireID))
+	id := makeDecisionID(decisionTypeSemaphoreAcquire, acquireID)
+	if _, ok := h.decisions[id]; !ok {
+		return nil
+	}
+	decision := h.getDecision(id)
 	decision.handleCompletionEvent()
 	return decision
 }

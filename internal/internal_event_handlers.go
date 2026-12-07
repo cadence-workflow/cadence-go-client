@@ -341,7 +341,12 @@ func (wc *workflowEnvironmentImpl) AcquireSemaphore(name string, waitTimeoutSeco
 }
 
 func (wc *workflowEnvironmentImpl) ReleaseSemaphore(acquireID string) {
-	initiatedEventID := wc.openSemaphoreAcquires[acquireID]
+	initiatedEventID, ok := wc.openSemaphoreAcquires[acquireID]
+	if !ok {
+		// Already released, or the token was lost and the semaphore no longer exists: the server recorded
+		// SemaphoreAcquireFailed and deleted the hold. Either way there is nothing to release.
+		return
+	}
 	delete(wc.openSemaphoreAcquires, acquireID)
 	wc.decisionsHelper.releaseSemaphore(wc.GenerateSequenceID(), initiatedEventID)
 }
@@ -1392,25 +1397,26 @@ func (weh *workflowExecutionEventHandlerImpl) handleSemaphoreAcquired(event *m.H
 	acquireID := weh.decisionsHelper.getSemaphoreAcquireID(initiatedEventID)
 	decision := weh.decisionsHelper.handleSemaphoreAcquired(acquireID)
 	if decision == nil {
-		// Acquire already returned nil, so nothing is waiting for this result. This is the token the server granted
-		// again after SemaphoreTokenLost, and the workflow keeps holding it.
+		// AcquireSemaphore already returned, so nothing is waiting for this result. This is the token the server
+		// granted again after SemaphoreTokenLost, and the workflow keeps holding it.
 		return
 	}
 	weh.openSemaphoreAcquires[acquireID] = initiatedEventID
 	decision.getData().(*scheduledSemaphoreAcquire).callback(nil, nil)
 }
 
-// handleSemaphoreAcquireFailed ends an acquire that is still waiting for its token.
-//
-// TODO: handle SemaphoreAcquireFailed after Acquire returned, a very rare case. After SemaphoreTokenLost the
-// server acquires a new token for the same hold, and that acquire fails with NOT_FOUND if the semaphore's
-// metadata is missing. The acquire's decision is gone by then, so processing this event panics, every retry
-// of the decision task panics again, and the workflow stays stuck until it is terminated.
+// handleSemaphoreAcquireFailed ends the acquire. The server deleted the hold when it recorded the event,
+// so the acquire is no longer open and a later release sends no decision. If AcquireSemaphore already
+// returned, nothing is waiting for the error: this is the server's new acquire after SemaphoreTokenLost
+// failing with NOT_FOUND because the semaphore no longer exists.
 func (weh *workflowExecutionEventHandlerImpl) handleSemaphoreAcquireFailed(event *m.HistoryEvent) {
 	attributes := event.SemaphoreAcquireFailedEventAttributes
 	acquireID := weh.decisionsHelper.getSemaphoreAcquireID(attributes.GetInitiatedEventId())
 	decision := weh.decisionsHelper.handleSemaphoreAcquireFailed(acquireID)
 	delete(weh.openSemaphoreAcquires, acquireID)
+	if decision == nil {
+		return
+	}
 
 	var err error
 	switch attributes.GetCause() {

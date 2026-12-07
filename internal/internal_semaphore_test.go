@@ -3,6 +3,7 @@ package internal
 import (
 	"errors"
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -16,10 +17,9 @@ import (
 const semaphoreTestWorkflowName = "semaphoreTestWorkflow"
 
 func semaphoreTestWorkflow(ctx Context) (string, error) {
-	sem := GetSemaphore(ctx, "test-semaphore")
-	err := sem.Acquire(ctx)
+	release, err := AcquireSemaphore(ctx, "test-semaphore")
 	if errors.Is(err, ErrSemaphoreTimeout) {
-		err = sem.Acquire(ctx)
+		release, err = AcquireSemaphore(ctx, "test-semaphore")
 	}
 	if errors.Is(err, ErrSemaphoreNotFound) {
 		return "not found", nil
@@ -27,7 +27,7 @@ func semaphoreTestWorkflow(ctx Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sem.Release(ctx)
+	release()
 	// The replayer compares only the result of the last decision task, so the timer keeps the release out of it.
 	if err := Sleep(ctx, time.Second); err != nil {
 		return "", err
@@ -38,16 +38,15 @@ func semaphoreTestWorkflow(ctx Context) (string, error) {
 // semaphoreExtraCallsTestWorkflow makes the same decisions as semaphoreTestWorkflow when the acquire is granted, plus
 // calls that send no decision.
 func semaphoreExtraCallsTestWorkflow(ctx Context) (string, error) {
-	sem := GetSemaphore(ctx, "test-semaphore")
-	sem.Release(ctx)
-	if err := sem.Acquire(ctx); err != nil {
+	release, err := AcquireSemaphore(ctx, "test-semaphore")
+	if err != nil {
 		return "", err
 	}
-	if err := sem.Acquire(ctx); !errors.Is(err, errSemaphoreAlreadyHeld) {
+	if _, err := AcquireSemaphore(ctx, "test-semaphore"); !errors.Is(err, errSemaphoreAlreadyHeld) {
 		return "", fmt.Errorf("second acquire returned %v", err)
 	}
-	sem.Release(ctx)
-	sem.Release(ctx)
+	release()
+	release()
 	if err := Sleep(ctx, time.Second); err != nil {
 		return "", err
 	}
@@ -81,7 +80,12 @@ func TestReplaySemaphoreWorkflow(t *testing.T) {
 			history:  getTestSemaphoreTokenLostHistory(t),
 		},
 		{
-			name:     "release before acquire, acquire while holding and second release send no decision",
+			name:     "token lost, then the semaphore is not found: release sends no decision",
+			workflow: semaphoreTestWorkflow,
+			history:  getTestSemaphoreTokenLostThenNotFoundHistory(t),
+		},
+		{
+			name:     "acquire while holding and second release send no decision",
 			workflow: semaphoreExtraCallsTestWorkflow,
 			history:  getTestSemaphoreAcquiredAndReleasedHistory(t),
 		},
@@ -96,6 +100,26 @@ func TestReplaySemaphoreWorkflow(t *testing.T) {
 	}
 }
 
+func TestAcquireWaitTimeoutSeconds(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		timeout time.Duration
+		want    int32
+		wantErr error
+	}{
+		{name: "rounded up to whole seconds", timeout: 1500 * time.Millisecond, want: 2},
+		{name: "capped at MaxInt32 seconds", timeout: 100 * 365 * 24 * time.Hour, want: math.MaxInt32},
+		{name: "negative is refused", timeout: -500 * time.Millisecond, wantErr: errSemaphoreNegativeTimeout},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := acquireWaitTimeoutSeconds(tc.timeout)
+
+			assert.Equal(t, tc.wantErr, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestSemaphoreInTestEnvironment(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -103,36 +127,42 @@ func TestSemaphoreInTestEnvironment(t *testing.T) {
 		wantErr error
 	}{
 		{
-			name: "acquire again after a release through another GetSemaphore call",
+			name: "acquire again after a release",
 			run: func(ctx Context) error {
-				if err := GetSemaphore(ctx, "test-semaphore").Acquire(ctx); err != nil {
+				release, err := AcquireSemaphore(ctx, "test-semaphore")
+				if err != nil {
 					return err
 				}
-				GetSemaphore(ctx, "test-semaphore").Release(ctx)
-				return GetSemaphore(ctx, "test-semaphore").Acquire(ctx)
+				release()
+				_, err = AcquireSemaphore(ctx, "test-semaphore")
+				return err
 			},
 		},
 		{
 			name: "acquire with an empty semaphore name",
 			run: func(ctx Context) error {
-				return GetSemaphore(ctx, "").Acquire(ctx)
+				_, err := AcquireSemaphore(ctx, "")
+				return err
 			},
 			wantErr: errSemaphoreNameNotSet,
 		},
 		{
 			name: "acquire with a negative acquire wait timeout",
 			run: func(ctx Context) error {
-				return GetSemaphore(ctx, "test-semaphore").Acquire(WithAcquireTimeout(ctx, -time.Second))
+				ctx = WithSemaphoreOptions(ctx, SemaphoreOptions{AcquireTimeout: -time.Second})
+				_, err := AcquireSemaphore(ctx, "test-semaphore")
+				return err
 			},
 			wantErr: errSemaphoreNegativeTimeout,
 		},
 		{
 			name: "acquire while holding another semaphore",
 			run: func(ctx Context) error {
-				if err := GetSemaphore(ctx, "test-semaphore").Acquire(ctx); err != nil {
+				if _, err := AcquireSemaphore(ctx, "test-semaphore"); err != nil {
 					return err
 				}
-				return GetSemaphore(ctx, "other-semaphore").Acquire(ctx)
+				_, err := AcquireSemaphore(ctx, "other-semaphore")
+				return err
 			},
 			wantErr: errSemaphoreAlreadyHeld,
 		},
@@ -150,7 +180,6 @@ func TestSemaphoreInTestEnvironment(t *testing.T) {
 	}
 }
 
-// Sequence IDs: the acquire takes "0", the release "1" and the timer "2".
 func getTestSemaphoreAcquiredAndReleasedHistory(t *testing.T) *shared.History {
 	return &shared.History{
 		Events: []*shared.HistoryEvent{
@@ -187,7 +216,6 @@ func getTestSemaphoreAcquiredAndReleasedHistory(t *testing.T) *shared.History {
 	}
 }
 
-// Sequence IDs: the two acquires take "0" and "1", the release "2" and the timer "3".
 func getTestSemaphoreTimedOutThenAcquiredHistory(t *testing.T) *shared.History {
 	return &shared.History{
 		Events: []*shared.HistoryEvent{
@@ -259,7 +287,6 @@ func getTestSemaphoreNotFoundHistory(t *testing.T) *shared.History {
 	}
 }
 
-// Sequence IDs: the acquire takes "0", the release "1" and the timer "2".
 func getTestSemaphoreTokenLostHistory(t *testing.T) *shared.History {
 	return &shared.History{
 		Events: []*shared.HistoryEvent{
@@ -293,6 +320,43 @@ func getTestSemaphoreTokenLostHistory(t *testing.T) *shared.History {
 			createTestEventWorkflowExecutionCompleted(18, &shared.WorkflowExecutionCompletedEventAttributes{
 				Result:                       testEncodeFunctionArgs(t, getDefaultDataConverter(), "released"),
 				DecisionTaskCompletedEventId: common.Int64Ptr(17),
+			}),
+		},
+	}
+}
+
+func getTestSemaphoreTokenLostThenNotFoundHistory(t *testing.T) *shared.History {
+	return &shared.History{
+		Events: []*shared.HistoryEvent{
+			createTestEventWorkflowExecutionStarted(1, &shared.WorkflowExecutionStartedEventAttributes{
+				WorkflowType: &shared.WorkflowType{Name: common.StringPtr(semaphoreTestWorkflowName)},
+				TaskList:     testTaskList,
+				Input:        testEncodeFunctionArgs(t, getDefaultDataConverter()),
+			}),
+			createTestEventDecisionTaskScheduled(2, &shared.DecisionTaskScheduledEventAttributes{}),
+			createTestEventDecisionTaskStarted(3),
+			createTestEventDecisionTaskCompleted(4, &shared.DecisionTaskCompletedEventAttributes{}),
+			createTestEventSemaphoreAcquireInitiated(5, "test-semaphore", "0"),
+			createTestEventSemaphoreAcquired(6, 5),
+			createTestEventSemaphoreTokenLost(7, 5),
+			createTestEventSemaphoreAcquireFailed(8, 5, shared.SemaphoreAcquireFailedCauseNotFound),
+			createTestEventDecisionTaskScheduled(9, &shared.DecisionTaskScheduledEventAttributes{}),
+			createTestEventDecisionTaskStarted(10),
+			createTestEventDecisionTaskCompleted(11, &shared.DecisionTaskCompletedEventAttributes{
+				ScheduledEventId: common.Int64Ptr(9),
+				StartedEventId:   common.Int64Ptr(10),
+			}),
+			createTestEventTimerStarted(12, 1),
+			createTestEventTimerFired(13, 1),
+			createTestEventDecisionTaskScheduled(14, &shared.DecisionTaskScheduledEventAttributes{}),
+			createTestEventDecisionTaskStarted(15),
+			createTestEventDecisionTaskCompleted(16, &shared.DecisionTaskCompletedEventAttributes{
+				ScheduledEventId: common.Int64Ptr(14),
+				StartedEventId:   common.Int64Ptr(15),
+			}),
+			createTestEventWorkflowExecutionCompleted(17, &shared.WorkflowExecutionCompletedEventAttributes{
+				Result:                       testEncodeFunctionArgs(t, getDefaultDataConverter(), "released"),
+				DecisionTaskCompletedEventId: common.Int64Ptr(16),
 			}),
 		},
 	}

@@ -180,7 +180,6 @@ type (
 		workflowID                          string
 		waitForCancellation                 bool
 		signalChannels                      map[string]Channel
-		semaphores                          map[string]WorkflowSemaphore
 		queryHandlers                       map[string]func([]byte) ([]byte, error)
 		workflowIDReusePolicy               WorkflowIDReusePolicy
 		dataConverter                       DataConverter
@@ -1254,7 +1253,6 @@ func setWorkflowEnvOptionsIfNotExist(ctx Context) Context {
 		newOptions = *options
 	} else {
 		newOptions.signalChannels = make(map[string]Channel)
-		newOptions.semaphores = make(map[string]WorkflowSemaphore)
 		newOptions.queryHandlers = make(map[string]func([]byte) ([]byte, error))
 	}
 	if newOptions.dataConverter == nil {
@@ -1300,16 +1298,6 @@ func (w *workflowOptions) getSignalChannel(ctx Context, signalName string) Chann
 	ch := NewBufferedChannel(ctx, defaultSignalChannelSize)
 	w.signalChannels[signalName] = ch
 	return ch
-}
-
-// getSemaphore finds the semaphore with the given name.
-func (w *workflowOptions) getSemaphore(name string) WorkflowSemaphore {
-	if sem, ok := w.semaphores[name]; ok {
-		return sem
-	}
-	sem := &semaphoreImpl{name: name}
-	w.semaphores[name] = sem
-	return sem
 }
 
 // GetUnhandledSignalNames returns signal names that have  unconsumed signals.

@@ -2,6 +2,7 @@ package internal
 
 import (
 	"errors"
+	"math"
 	"time"
 
 	"go.uber.org/cadence/internal/common"
@@ -13,44 +14,44 @@ var (
 	errSemaphoreAlreadyHeld     = errors.New("workflow already holds or is waiting for a semaphore")
 )
 
-const semaphoreAcquireTimeoutContextKey contextKey = "semaphoreAcquireTimeout"
+const semaphoreOptionsContextKey contextKey = "semaphoreOptions"
 
-type (
-	semaphoreImpl struct {
-		name    string
-		acquire *semaphoreAcquireInfo // nil when no token is held
+type semaphoreAcquireInfo struct {
+	acquireID string
+}
+
+func acquireSemaphore(ctx Context, name string) (func(), error) {
+	if name == "" {
+		return nil, errSemaphoreNameNotSet
+	}
+	options, _ := ctx.Value(semaphoreOptionsContextKey).(SemaphoreOptions)
+	waitTimeoutSeconds, err := acquireWaitTimeoutSeconds(options.AcquireTimeout)
+	if err != nil {
+		return nil, err
 	}
 
-	semaphoreAcquireInfo struct {
-		acquireID string
-	}
-)
-
-func (s *semaphoreImpl) Acquire(ctx Context) error {
-	if s.name == "" {
-		return errSemaphoreNameNotSet
-	}
-	timeout, _ := ctx.Value(semaphoreAcquireTimeoutContextKey).(time.Duration)
-	waitTimeoutSeconds := common.Int32Ceil(timeout.Seconds())
-	if waitTimeoutSeconds < 0 {
-		return errSemaphoreNegativeTimeout
-	}
-
+	env := getWorkflowEnvironment(ctx)
 	future, settable := NewFuture(ctx)
-	acquire := getWorkflowEnvironment(ctx).AcquireSemaphore(s.name, waitTimeoutSeconds, func(r []byte, e error) {
+	acquire := env.AcquireSemaphore(name, waitTimeoutSeconds, func(r []byte, e error) {
 		settable.Set(nil, e)
 	})
 	if err := future.Get(ctx, nil); err != nil {
-		return err
+		return nil, err
 	}
-	s.acquire = acquire
-	return nil
+	// Calling release again does nothing: ReleaseSemaphore only releases an acquire that is still open.
+	return func() {
+		env.ReleaseSemaphore(acquire.acquireID)
+	}, nil
 }
 
-func (s *semaphoreImpl) Release(ctx Context) {
-	if s.acquire == nil {
-		return
+// acquireWaitTimeoutSeconds rounds the timeout up to whole seconds. A timeout longer than the field can hold is
+// sent as its largest value, since the server caps it at its own maximum anyway.
+func acquireWaitTimeoutSeconds(timeout time.Duration) (int32, error) {
+	if timeout < 0 {
+		return 0, errSemaphoreNegativeTimeout
 	}
-	getWorkflowEnvironment(ctx).ReleaseSemaphore(s.acquire.acquireID)
-	s.acquire = nil
+	if timeout >= math.MaxInt32*time.Second {
+		return math.MaxInt32, nil
+	}
+	return common.Int32Ceil(timeout.Seconds()), nil
 }

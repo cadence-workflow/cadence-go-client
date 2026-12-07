@@ -423,7 +423,7 @@ func TestIsDecisionMatchEvent(t *testing.T) {
 			strictMode: true,
 		},
 		{
-			name: "case DecisionTypeAcquireSemaphore - event type not equal EventTypeSemaphoreAcquireInitiated",
+			name: "DecisionTypeAcquireSemaphore: when event type does not equal EventTypeSemaphoreAcquireInitiated it returns false",
 			decision: &shared.Decision{
 				DecisionType:                       common.DecisionTypePtr(shared.DecisionTypeAcquireSemaphore),
 				AcquireSemaphoreDecisionAttributes: &shared.AcquireSemaphoreDecisionAttributes{SemaphoreName: common.StringPtr("semaphore")},
@@ -431,7 +431,7 @@ func TestIsDecisionMatchEvent(t *testing.T) {
 			event: &shared.HistoryEvent{EventType: common.EventTypePtr(shared.EventTypeSemaphoreAcquired)},
 		},
 		{
-			name: "case DecisionTypeAcquireSemaphore - different semaphore names",
+			name: "DecisionTypeAcquireSemaphore: when semaphore names differ it returns false",
 			decision: &shared.Decision{
 				DecisionType:                       common.DecisionTypePtr(shared.DecisionTypeAcquireSemaphore),
 				AcquireSemaphoreDecisionAttributes: &shared.AcquireSemaphoreDecisionAttributes{SemaphoreName: common.StringPtr("semaphore-1")},
@@ -442,7 +442,7 @@ func TestIsDecisionMatchEvent(t *testing.T) {
 			},
 		},
 		{
-			name: "case DecisionTypeAcquireSemaphore - equal semaphore names",
+			name: "DecisionTypeAcquireSemaphore: when semaphore names are equal it returns true",
 			decision: &shared.Decision{
 				DecisionType:                       common.DecisionTypePtr(shared.DecisionTypeAcquireSemaphore),
 				AcquireSemaphoreDecisionAttributes: &shared.AcquireSemaphoreDecisionAttributes{SemaphoreName: common.StringPtr("semaphore")},
@@ -454,7 +454,7 @@ func TestIsDecisionMatchEvent(t *testing.T) {
 			expected: true,
 		},
 		{
-			name: "case DecisionTypeReleaseSemaphore - different initiated event IDs",
+			name: "DecisionTypeReleaseSemaphore: when initiated event IDs differ it returns false",
 			decision: &shared.Decision{
 				DecisionType:                       common.DecisionTypePtr(shared.DecisionTypeReleaseSemaphore),
 				ReleaseSemaphoreDecisionAttributes: &shared.ReleaseSemaphoreDecisionAttributes{InitiatedEventId: common.Int64Ptr(5)},
@@ -465,7 +465,7 @@ func TestIsDecisionMatchEvent(t *testing.T) {
 			},
 		},
 		{
-			name: "case DecisionTypeReleaseSemaphore - equal initiated event IDs",
+			name: "DecisionTypeReleaseSemaphore: when initiated event IDs are equal it returns true",
 			decision: &shared.Decision{
 				DecisionType:                       common.DecisionTypePtr(shared.DecisionTypeReleaseSemaphore),
 				ReleaseSemaphoreDecisionAttributes: &shared.ReleaseSemaphoreDecisionAttributes{InitiatedEventId: common.Int64Ptr(5)},
