@@ -47,7 +47,7 @@ services:
       context: ../../
       dockerfile: ./docker/github_actions/Dockerfile
     environment:
-      - "SERVICE_ADDR=cadence:7933"
+      - "SERVICE_ADDR=cadence:7833"
       - "GO111MODULE=on"
     depends_on:
       - cadence
@@ -65,7 +65,6 @@ services:
       dockerfile: ./docker/github_actions/Dockerfile
     environment:
       - "SERVICE_ADDR=cadence:7833"
-      - "ENABLE_GRPC_ADAPTER=true"
       - "GO111MODULE=on"
     depends_on:
       - cadence
