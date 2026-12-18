@@ -136,35 +136,3 @@ jobs:
           path: .build/*/coverage/*.out
           include-hidden-files: true
 
-  golang-integration-test-grpc:
-    name: Golang integration test gRPC adapter
-    runs-on: ubuntu-latest
-    
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          submodules: true
-          fetch-depth: 0 # get full history for branch checking
-
-      - name: Setup Go environment
-        uses: actions/setup-go@v5
-        with:
-          go-version: '1.26.10'
-      
-      - name: Run integration test gRPC
-        uses: nick-fields/retry@v3
-        with:
-          max_attempts: 2
-          timeout_minutes: 30
-          command: |
-            docker compose -f docker/github_actions/docker-compose.yml run integ-test-grpc bash -c "make integ_test_grpc"
-
-      - name: Upload coverage artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: go-integration-grpc-coverage
-          path: .build/*/coverage/*.out
-          include-hidden-files: true
-          

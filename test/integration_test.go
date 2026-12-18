@@ -103,11 +103,7 @@ func (ts *IntegrationTestSuite) SetupSuite() {
 	ts.workflows = &Workflows{tracer: mocktracer.New()}
 	ts.Nil(waitForTCP(time.Minute, ts.config.ServiceAddr))
 	var err error
-	if ts.config.EnableGrpcAdapter {
-		ts.rpcClient, err = newGRPCAdapterClient(ts.config.ServiceName, ts.config.ServiceAddr)
-	} else {
-		ts.rpcClient, err = newRPCClient(ts.config.ServiceName, ts.config.ServiceAddr)
-	}
+	ts.rpcClient, err = newRPCClient(ts.config.ServiceName, ts.config.ServiceAddr)
 	ts.NoError(err)
 	ts.libClient = client.NewClient(ts.rpcClient.Interface, domainName,
 		&client.Options{

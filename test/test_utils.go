@@ -29,7 +29,6 @@ import (
 
 	"go.uber.org/yarpc"
 	"go.uber.org/yarpc/transport/grpc"
-	"go.uber.org/yarpc/transport/tchannel"
 
 	"go.uber.org/cadence/.gen/go/cadence/workflowserviceclient"
 	"go.uber.org/cadence/compatibility"
@@ -41,11 +40,10 @@ import (
 type (
 	// Config contains the integration test configuration
 	Config struct {
-		ServiceAddr       string
-		ServiceName       string
-		IsStickyOff       bool
-		EnableGrpcAdapter bool
-		Debug             bool
+		ServiceAddr string
+		ServiceName string
+		IsStickyOff bool
+		Debug       bool
 	}
 
 	// context.WithValue need this type instead of basic type string to avoid lint error
@@ -54,10 +52,9 @@ type (
 
 func newConfig() Config {
 	cfg := Config{
-		ServiceName:       "cadence-frontend",
-		ServiceAddr:       "127.0.0.1:7933",
-		EnableGrpcAdapter: false,
-		IsStickyOff:       true,
+		ServiceName: "cadence-frontend",
+		ServiceAddr: "127.0.0.1:7833",
+		IsStickyOff: true,
 	}
 	if name := getEnvServiceName(); name != "" {
 		cfg.ServiceName = name
@@ -67,9 +64,6 @@ func newConfig() Config {
 	}
 	if so := getEnvStickyOff(); so != "" {
 		cfg.IsStickyOff = so == "true"
-	}
-	if grpc := getEnableGrpcAdapter(); grpc != "" {
-		cfg.EnableGrpcAdapter = grpc == "true"
 	}
 	if debug := getDebug(); debug != "" {
 		cfg.Debug = debug == "true"
@@ -89,10 +83,6 @@ func getEnvStickyOff() string {
 	return strings.ToLower(strings.TrimSpace(os.Getenv("STICKY_OFF")))
 }
 
-func getEnableGrpcAdapter() string {
-	return strings.ToLower(strings.TrimSpace(os.Getenv("ENABLE_GRPC_ADAPTER")))
-}
-
 func getDebug() string {
 	return strings.ToLower(strings.TrimSpace(os.Getenv("DEBUG")))
 }
@@ -107,32 +97,8 @@ func (c *rpcClient) Close() {
 }
 
 // newRPCClient builds and returns a new rpc client that is able to
-// make calls to the localhost cadence-server container
+// make calls to the localhost cadence-server container via gRPC adapter
 func newRPCClient(
-	serviceName string, serviceAddr string) (*rpcClient, error) {
-	transport, err := tchannel.NewTransport(tchannel.ServiceName("integration-test"))
-	if err != nil {
-		return nil, err
-	}
-	outbound := transport.NewSingleOutbound(serviceAddr)
-	dispatcher := yarpc.NewDispatcher(yarpc.Config{
-		Name: "integration-test",
-		Outbounds: yarpc.Outbounds{
-			serviceName: {
-				Unary: outbound,
-			},
-		},
-	})
-	if err := dispatcher.Start(); err != nil {
-		return nil, err
-	}
-	client := workflowserviceclient.New(dispatcher.ClientConfig(serviceName))
-	return &rpcClient{Interface: client, dispatcher: dispatcher}, nil
-}
-
-// newRPCClient builds and returns a new rpc client that is able to
-// make calls to the localhost cadence-server container via grpc adapter
-func newGRPCAdapterClient(
 	serviceName string, serviceAddr string) (*rpcClient, error) {
 	transport := grpc.NewTransport()
 	outbound := transport.NewSingleOutbound(serviceAddr)

@@ -47,25 +47,7 @@ services:
       context: ../../
       dockerfile: ./docker/github_actions/Dockerfile
     environment:
-      - "SERVICE_ADDR=cadence:7933"
-      - "GO111MODULE=on"
-    depends_on:
-      - cadence
-    volumes:
-      - ../../:/go/src/go.uber.org/cadence
-      - go-mod-cache:/go/pkg/mod
-    networks:
-      services-network:
-        aliases:
-          - integ-test
-
-  integ-test-grpc:
-    build:
-      context: ../../
-      dockerfile: ./docker/github_actions/Dockerfile
-    environment:
       - "SERVICE_ADDR=cadence:7833"
-      - "ENABLE_GRPC_ADAPTER=true"
       - "GO111MODULE=on"
     depends_on:
       - cadence
