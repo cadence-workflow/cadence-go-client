@@ -86,28 +86,6 @@ services:
         aliases:
           - integ-test-sticky-on
 
-  integ-test-grpc:
-    build:
-      context: ../../
-      dockerfile: ./docker/github_actions/Dockerfile
-    command:
-      - /bin/sh
-      - -e
-      - -c
-      - |
-        make integ_test_grpc
-    environment:
-      - "SERVICE_ADDR=cadence:7833"
-      - "GO111MODULE=on"
-    depends_on:
-      - cadence
-    volumes:
-      - ../../:/go/src/go.uber.org/cadence
-    networks:
-      services-network:
-        aliases:
-          - integ-test-grpc
-
   unit-test:
     build:
       context: ../../
