@@ -15,10 +15,9 @@ import (
 func TestSemaphoreClientCreate(t *testing.T) {
 	request := &CreateSemaphoreRequest{SemaphoreName: "semaphore", Capacity: 2}
 	expectedRequest := &s.CreateSemaphoreRequest{
-		Domain:         common.StringPtr("domain"),
-		SemaphoreName:  common.StringPtr("semaphore"),
-		Capacity:       common.Int32Ptr(2),
-		BucketCapacity: common.Int32Ptr(0),
+		Domain:        common.StringPtr("domain"),
+		SemaphoreName: common.StringPtr("semaphore"),
+		Capacity:      common.Int32Ptr(2),
 	}
 
 	testcases := []struct {
@@ -34,7 +33,7 @@ func TestSemaphoreClientCreate(t *testing.T) {
 				Capacity:       common.Int32Ptr(2),
 				BucketCapacity: common.Int32Ptr(100),
 			}},
-			want: &Semaphore{SemaphoreName: "semaphore", Capacity: 2, BucketCapacity: 100},
+			want: &Semaphore{SemaphoreName: "semaphore", Capacity: 2},
 		},
 		{
 			name:     "failure",

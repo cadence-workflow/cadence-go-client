@@ -295,6 +295,30 @@ func isDecisionMatchEvent(d *s.Decision, e *s.HistoryEvent, strictMode bool) boo
 			return false
 		}
 		return true
+
+	case s.DecisionTypeAcquireSemaphore:
+		if e.GetEventType() != s.EventTypeSemaphoreAcquireInitiated {
+			return false
+		}
+		eventAttributes := e.SemaphoreAcquireInitiatedEventAttributes
+		decisionAttributes := d.AcquireSemaphoreDecisionAttributes
+		if eventAttributes.GetSemaphoreName() != decisionAttributes.GetSemaphoreName() {
+			return false
+		}
+
+		return true
+
+	case s.DecisionTypeReleaseSemaphore:
+		if e.GetEventType() != s.EventTypeSemaphoreReleased {
+			return false
+		}
+		eventAttributes := e.SemaphoreReleasedEventAttributes
+		decisionAttributes := d.ReleaseSemaphoreDecisionAttributes
+		if eventAttributes.GetInitiatedEventId() != decisionAttributes.GetInitiatedEventId() {
+			return false
+		}
+
+		return true
 	}
 
 	return false

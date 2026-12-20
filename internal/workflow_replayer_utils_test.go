@@ -423,6 +423,60 @@ func TestIsDecisionMatchEvent(t *testing.T) {
 			strictMode: true,
 		},
 		{
+			name: "DecisionTypeAcquireSemaphore: when event type does not equal EventTypeSemaphoreAcquireInitiated it returns false",
+			decision: &shared.Decision{
+				DecisionType:                       common.DecisionTypePtr(shared.DecisionTypeAcquireSemaphore),
+				AcquireSemaphoreDecisionAttributes: &shared.AcquireSemaphoreDecisionAttributes{SemaphoreName: common.StringPtr("semaphore")},
+			},
+			event: &shared.HistoryEvent{EventType: common.EventTypePtr(shared.EventTypeSemaphoreAcquired)},
+		},
+		{
+			name: "DecisionTypeAcquireSemaphore: when semaphore names differ it returns false",
+			decision: &shared.Decision{
+				DecisionType:                       common.DecisionTypePtr(shared.DecisionTypeAcquireSemaphore),
+				AcquireSemaphoreDecisionAttributes: &shared.AcquireSemaphoreDecisionAttributes{SemaphoreName: common.StringPtr("semaphore-1")},
+			},
+			event: &shared.HistoryEvent{
+				EventType:                                common.EventTypePtr(shared.EventTypeSemaphoreAcquireInitiated),
+				SemaphoreAcquireInitiatedEventAttributes: &shared.SemaphoreAcquireInitiatedEventAttributes{SemaphoreName: common.StringPtr("semaphore-2")},
+			},
+		},
+		{
+			name: "DecisionTypeAcquireSemaphore: when semaphore names are equal it returns true",
+			decision: &shared.Decision{
+				DecisionType:                       common.DecisionTypePtr(shared.DecisionTypeAcquireSemaphore),
+				AcquireSemaphoreDecisionAttributes: &shared.AcquireSemaphoreDecisionAttributes{SemaphoreName: common.StringPtr("semaphore")},
+			},
+			event: &shared.HistoryEvent{
+				EventType:                                common.EventTypePtr(shared.EventTypeSemaphoreAcquireInitiated),
+				SemaphoreAcquireInitiatedEventAttributes: &shared.SemaphoreAcquireInitiatedEventAttributes{SemaphoreName: common.StringPtr("semaphore")},
+			},
+			expected: true,
+		},
+		{
+			name: "DecisionTypeReleaseSemaphore: when initiated event IDs differ it returns false",
+			decision: &shared.Decision{
+				DecisionType:                       common.DecisionTypePtr(shared.DecisionTypeReleaseSemaphore),
+				ReleaseSemaphoreDecisionAttributes: &shared.ReleaseSemaphoreDecisionAttributes{InitiatedEventId: common.Int64Ptr(5)},
+			},
+			event: &shared.HistoryEvent{
+				EventType:                        common.EventTypePtr(shared.EventTypeSemaphoreReleased),
+				SemaphoreReleasedEventAttributes: &shared.SemaphoreReleasedEventAttributes{InitiatedEventId: common.Int64Ptr(6)},
+			},
+		},
+		{
+			name: "DecisionTypeReleaseSemaphore: when initiated event IDs are equal it returns true",
+			decision: &shared.Decision{
+				DecisionType:                       common.DecisionTypePtr(shared.DecisionTypeReleaseSemaphore),
+				ReleaseSemaphoreDecisionAttributes: &shared.ReleaseSemaphoreDecisionAttributes{InitiatedEventId: common.Int64Ptr(5)},
+			},
+			event: &shared.HistoryEvent{
+				EventType:                        common.EventTypePtr(shared.EventTypeSemaphoreReleased),
+				SemaphoreReleasedEventAttributes: &shared.SemaphoreReleasedEventAttributes{InitiatedEventId: common.Int64Ptr(5)},
+			},
+			expected: true,
+		},
+		{
 			name: "default switch case",
 			decision: &shared.Decision{
 				DecisionType: common.DecisionTypePtr(shared.DecisionType(-23)), // some random decision type
