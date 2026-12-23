@@ -44,8 +44,10 @@ Below are the possible cases that activity could fail:
 	If activity implementation returns errors other than from NewCustomError() API, workflow code would receive *GenericError.
 	Use err.Error() to get the string representation of the actual error.
 3) *CanceledError:
-	If activity was canceled, workflow code will receive instance of *CanceledError. When activity cancels itself by
-	returning NewCancelError() it would supply optional details which could be extracted by workflow code.
+	If activity was canceled, workflow code will receive instance of *CanceledError. When the activity acknowledges
+	a cancellation requested by the workflow by returning NewCanceledError() it could supply optional details which
+	could be extracted by workflow code. An activity cannot cancel itself: the server only accepts a cancellation
+	that the workflow requested, see NewCanceledError.
 4) *TimeoutError:
 	If activity was timed out (several timeout types), workflow code will receive instance of *TimeoutError. The err contains
 	details about what type of timeout it was.
@@ -272,7 +274,17 @@ func NewHeartbeatTimeoutError(details ...interface{}) *TimeoutError {
 	return NewTimeoutError(shared.TimeoutTypeHeartbeat, details...)
 }
 
-// NewCanceledError creates CanceledError instance
+// NewCanceledError creates a CanceledError instance.
+// Return this error from an activity or child workflow to indicate that it was successfully cancelled.
+//
+// From an activity, return this error (or ctx.Err()) only after the activity's context was cancelled because the
+// workflow requested cancellation of the activity. The worker reports it to the server as a cancellation, not a
+// failure, and the server accepts a cancellation only when one was requested. Otherwise the server rejects the
+// response, the result is not recorded, and the activity is left to time out; that timeout is then retried if the
+// retry policy allows it.
+//
+// To stop an activity without retries when no cancellation was requested, return NewCustomError with a reason
+// listed in NonRetriableErrorReasons.
 func NewCanceledError(details ...interface{}) *CanceledError {
 	if len(details) == 1 {
 		if d, ok := details[0].(*EncodedValues); ok {

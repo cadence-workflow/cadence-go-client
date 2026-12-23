@@ -65,8 +65,15 @@ func WithNextRetryDelay(delay time.Duration) CustomErrorOption {
 	return internal.WithNextRetryDelay(delay)
 }
 
-// NewCanceledError creates CanceledError instance.
-// Return this error from activity or child workflow to indicate that it was successfully cancelled.
+// NewCanceledError creates a CanceledError instance.
+// Return this error from an activity or child workflow to indicate that it was successfully cancelled.
+//
+// Only return this error (or ctx.Err()) from an activity if the activity's context was cancelled by its workflow.
+// Returning it without the workflow requesting cancellation will be rejected by the server; the activity will then
+// time out, and the timeout is retried if the retry policy allows it.
+//
+// To stop an activity without retries when no cancellation was requested, return NewCustomError with a reason
+// listed in NonRetriableErrorReasons.
 func NewCanceledError(details ...interface{}) *CanceledError {
 	return internal.NewCanceledError(details...)
 }
