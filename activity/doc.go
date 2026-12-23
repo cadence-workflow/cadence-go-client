@@ -124,6 +124,18 @@ and abort its execution.
 Currently, cancellation is delivered only to activities that call RecordHeartbeat.  If heartbeating is not performed,
 the activity will continue to run normally, but fail to record its result when it completes.
 
+Once the context is cancelled, the activity can return ctx.Err() or cadence.NewCanceledError(details...) to report
+that it was cancelled. Cancellation is never retried.
+
+Return a cancellation only in response to the context being cancelled. The server accepts it only when the workflow
+requested cancellation of the activity. If an activity returns cadence.NewCanceledError when no cancellation was
+requested, the server rejects the response, the result is not recorded, and the activity is left to time out; that
+timeout is then retried if the retry policy allows it. To stop an activity without retries in that case, return
+cadence.NewCustomError with a reason listed in NonRetriableErrorReasons.
+
+The context is also cancelled when the worker is stopping (see GetWorkerStopChannel), where the server likewise
+did not request a cancellation.
+
 # Async and Manual Activity Completion
 
 In certain scenarios completing an activity upon completion of its function is not possible or desirable.
